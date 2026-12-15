@@ -33,7 +33,12 @@ swift build -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
 # ── 2. Generate app icon ──────────────────────────────────────────────────────
 echo "▸ Generating icons…"
 mkdir -p "$DIST"
-swift scripts/generate-icons.swift "$DIST"
+# Compile the generator instead of running it through `swift`'s JIT: on a
+# CLT-only toolchain the interpreter fails to materialise AppKit symbols.
+GEN_DIR="$(mktemp -d)"
+swiftc scripts/generate-icons.swift -o "$GEN_DIR/gen"
+"$GEN_DIR/gen" "$DIST"
+rm -rf "$GEN_DIR"
 
 echo "▸ Compiling AppIcon.icns…"
 iconutil -c icns "$DIST/AppIcon.iconset" -o "$DIST/AppIcon.icns"
@@ -105,6 +110,11 @@ PLIST
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP_BUNDLE/Contents/Info.plist"
 
 # ── 4. Ad-hoc code sign ───────────────────────────────────────────────────────
+# The project lives under ~/Documents, which is cloud-synced: the file provider
+# can slap com.apple.FinderInfo on the fresh bundle, and codesign refuses a
+# bundle carrying that ("resource fork, Finder information ... not allowed").
+xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+
 echo "▸ Code signing (ad-hoc)…"
 codesign --force --deep --sign - "$APP_BUNDLE"
 

@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - AppKit recorder view
 
 final class HotkeyRecorderNSView: NSView {
-    var hotkey: HotkeyShortcut { didSet { needsDisplay = true } }
+    var hotkey: HotkeyShortcut { didSet { needsDisplay = true; updateAccessibilityValue() } }
     var onChanged: (HotkeyShortcut) -> Void
     /// Rejects combinations that are already bound (returns false → beep).
     var validate: ((HotkeyShortcut) -> Bool)?
@@ -15,6 +15,13 @@ final class HotkeyRecorderNSView: NSView {
         self.hotkey = hotkey
         self.onChanged = onChanged
         super.init(frame: .zero)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(L10n.s("Keyboard shortcut", "快捷键"))
+        updateAccessibilityValue()
+    }
+
+    private func updateAccessibilityValue() {
+        setAccessibilityValue(hotkey.displayString)
     }
     required init?(coder: NSCoder) { fatalError() }
 

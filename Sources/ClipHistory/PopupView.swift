@@ -9,6 +9,7 @@ struct PopupView: View {
     let onDismiss:     () -> Void
     let onConfirm:     () -> Void
     let onDelete:      (UUID) -> Void
+    let onCopy:        (UUID) -> Void
     let onUndo:        () -> Void
 
     // Single source of truth for filtering — same call the window controller
@@ -20,10 +21,13 @@ struct PopupView: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var searchFocused = true
     @State private var suppressQueryReset = false
     @State private var lastHoverPt: CGPoint? = nil
     @State private var hoverEnabled         = false
+    @State private var hoveredIndex: Int?   = nil
     @State private var justOpened           = true
 
     var body: some View {
@@ -60,7 +64,7 @@ struct PopupView: View {
         // window's own (see buildPanel).
         .background {
             RoundedRectangle(cornerRadius: AppTheme.panelRadius)
-                .fill(AppTheme.surface(colorScheme))
+                .fill(AppTheme.surface(colorScheme, contrast: contrast))
         }
         .clipShape(RoundedRectangle(cornerRadius: AppTheme.panelRadius))
         .overlay {
@@ -76,9 +80,11 @@ struct PopupView: View {
             // Opening the panel clears the query; that must not undo a restored
             // selection ("Remember Position").
             if !suppressQueryReset { state.selectedIndex = 0 }
+            hoveredIndex = nil
         }
         .onChange(of: state.showToken) { _, _ in
             suppressQueryReset = true
+            hoveredIndex = nil
             DispatchQueue.main.async { suppressQueryReset = false }
             searchFocused = true      // typing works immediately — no field to click
             justOpened    = true
@@ -90,6 +96,7 @@ struct PopupView: View {
     private func resetHoverState() {
         lastHoverPt  = nil
         hoverEnabled = false
+        hoveredIndex = nil
     }
 
     // MARK: - Confirmation card
@@ -173,6 +180,8 @@ struct PopupView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(settings.hideImages ? L10n.s("Show images", "显示图片")
+                                                            : L10n.s("Hide images", "隐藏图片"))
                     .help(settings.hideImages ? L10n.s("Show images", "显示图片")
                                               : L10n.s("Hide images", "隐藏图片"))
 
@@ -184,6 +193,7 @@ struct PopupView: View {
                             .background(Circle().fill(Color.red.opacity(0.03)))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.s("Clear All Data", "清空全部数据"))
                     .help(L10n.s("Clear All Data", "清空全部数据"))
 
                 }
@@ -267,15 +277,15 @@ struct PopupView: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(searchFocused ? Color.accentColor : Color.primary.opacity(0.3))
+                .foregroundStyle(searchFocused ? Color.accentColor : Color.primary.opacity(0.55))
                 .scaleEffect(searchFocused ? 1.1 : 1.0)
-                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: searchFocused)
+                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), value: searchFocused)
 
             ZStack(alignment: .leading) {
                 if state.queryText.isEmpty {
                     Text(L10n.s("Search history…", "搜索历史…"))
                         .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundStyle(.primary.opacity(0.25))
+                        .foregroundStyle(.primary.opacity(0.45))
                 }
 
                 HStack(spacing: 1) {
@@ -306,7 +316,7 @@ struct PopupView: View {
                 Button { state.searchText = ""; state.markedText = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 15))
-                        .foregroundStyle(.primary.opacity(0.2))
+                        .foregroundStyle(.primary.opacity(0.45))
                 }
                 .buttonStyle(.plain)
                 .transition(.scale.combined(with: .opacity))
@@ -384,6 +394,7 @@ struct PopupView: View {
 
     private func itemRow(_ item: ClipItem, index: Int) -> some View {
         let selected = index == state.selectedIndex
+        let highlighted = selected || hoveredIndex == index
         return Button { onSelect(item) } label: {
             HStack(alignment: .center, spacing: 12) {
                 appIconView(item, selected: selected)
@@ -391,20 +402,32 @@ struct PopupView: View {
                 rowContent(for: item, selected: selected)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                trailingMeta(for: item, selected: selected)
+                trailingMeta(for: item, selected: highlighted)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background {
                 RoundedRectangle(cornerRadius: AppTheme.rowRadius)
-                    .fill(selected ? Color.primary.opacity(0.06) : Color.clear)
+                    .fill(highlighted ? Color.primary.opacity(0.06) : Color.clear)
             }
             // Fast easeOut instead of a spring: when the cursor sweeps across
             // several rows the highlight must keep up, not bounce behind it.
-            .animation(.easeOut(duration: 0.1), value: selected)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: highlighted)
         }
         .buttonStyle(.plain)
-        .onHover { if $0 && hoverEnabled { state.selectedIndex = index } }
+        // Hover only highlights — moving the pointer must not change which clip
+        // ⏎ pastes (HIG: hover is feedback, not selection).
+        .onHover { inside in
+            guard hoverEnabled else { return }
+            if inside { hoveredIndex = index }
+            else if hoveredIndex == index { hoveredIndex = nil }
+        }
+        .contextMenu {
+            Button(L10n.s("Paste", "粘贴")) { onSelect(item) }
+            Button(L10n.s("Copy", "复制")) { onCopy(item.id) }
+            Divider()
+            Button(L10n.s("Delete", "删除"), role: .destructive) { onDelete(item.id) }
+        }
     }
 
     @ViewBuilder
@@ -440,6 +463,7 @@ struct PopupView: View {
                     .lineLimit(2)
                     .truncationMode(.tail)
                     .foregroundStyle(.primary.opacity(selected ? 1 : 0.85))
+                    .help(text)                     // full text when the row is truncated
 
                 if let app = item.sourceApp {
                     Text(app.name)
@@ -489,15 +513,16 @@ struct PopupView: View {
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(L10n.s("Delete", "删除"))
                 .transition(.scale.combined(with: .opacity))
             }
 
             Text(shortAge(item.date))
                 .font(.system(size: 9, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary.opacity(0.2))
+                .foregroundStyle(.primary.opacity(0.45))
         }
         .frame(width: 44, alignment: .trailing)
-        .animation(.spring(response: 0.2, dampingFraction: 0.6), value: selected)
+        .animation(reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.6), value: selected)
     }
 
     // MARK: - Hints bar
@@ -519,20 +544,20 @@ struct PopupView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .opacity(0.4) // Make the whole bar very subtle
+        .opacity(0.75)
     }
 
     private func hintChip(key: String, label: String) -> some View {
         HStack(spacing: 3) {
             Text(key)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundStyle(.primary.opacity(0.3))
+                .foregroundStyle(.primary.opacity(0.5))
                 .padding(.horizontal, 3)
                 .padding(.vertical, 1)
                 .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 3))
             Text(label)
                 .font(.system(size: 9, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary.opacity(0.15))
+                .foregroundStyle(.primary.opacity(0.4))
         }
     }
 

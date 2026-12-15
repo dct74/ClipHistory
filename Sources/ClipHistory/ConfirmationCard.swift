@@ -8,6 +8,7 @@ import SwiftUI
 /// be rendered and measured without the whole popup.
 struct ConfirmationCard: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     let title:        String
     let message:      String
     let confirmTitle: String
@@ -54,7 +55,7 @@ struct ConfirmationCard: View {
             .padding(.vertical, 16)
         }
         .frame(width: Self.width)
-        .background(AppTheme.surface(colorScheme), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.surface(colorScheme, contrast: contrast), in: RoundedRectangle(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)

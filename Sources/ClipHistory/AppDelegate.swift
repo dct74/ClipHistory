@@ -128,6 +128,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = .clipHistoryMenuBar()
+        item.button?.setAccessibilityLabel("ClipHistory")
+        item.button?.toolTip = L10n.s("ClipHistory", "ClipHistory")
         item.autosaveName = "ClipHistoryMenuBarItem"
 
         let menu = NSMenu()

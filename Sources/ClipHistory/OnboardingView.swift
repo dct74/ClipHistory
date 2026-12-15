@@ -6,6 +6,7 @@ struct OnboardingView: View {
     var onDone: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var axGranted = AXIsProcessTrusted()
 
     var body: some View {
@@ -16,7 +17,7 @@ struct OnboardingView: View {
         }
         .frame(width: 500)
         .background {
-            AppTheme.surface(colorScheme)
+            AppTheme.surface(colorScheme, contrast: contrast)
                 .ignoresSafeArea()
         }
         .task {
@@ -77,7 +78,7 @@ struct OnboardingView: View {
                 if !axGranted {
                     Button {
                         NSWorkspace.shared.open(
-                            URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+                            URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")!
                         )
                     } label: {
                         Label(L10n.s("Grant", "去授权"), systemImage: "arrow.up.right.square")
@@ -98,7 +99,7 @@ struct OnboardingView: View {
                   title: L10n.s("Launch at Login", "登录时启动"),
                   subtitle: L10n.s("Start ClipHistory automatically when you log in.",
                              "登录后自动启动 ClipHistory。")) {
-            Toggle("", isOn: $settings.launchAtLogin)
+            Toggle(L10n.s("Launch at Login", "登录时启动"), isOn: $settings.launchAtLogin)
                 .toggleStyle(.switch)
                 .labelsHidden()
         }

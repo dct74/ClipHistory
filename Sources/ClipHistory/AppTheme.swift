@@ -8,8 +8,11 @@ import SwiftUI
 extension AppTheme {
     static let lightSurface = Color(red: 250.0 / 255.0, green: 250.0 / 255.0, blue: 250.0 / 255.0)
 
-    static func surface(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(nsColor: .windowBackgroundColor) : lightSurface
+    static func surface(_ scheme: ColorScheme,
+                        contrast: ColorSchemeContrast = .standard) -> Color {
+        if scheme == .dark { return Color(nsColor: .windowBackgroundColor) }
+        // "Increase contrast" in Accessibility must win over the brand near-white.
+        return contrast == .increased ? .white : lightSurface
     }
 }
 

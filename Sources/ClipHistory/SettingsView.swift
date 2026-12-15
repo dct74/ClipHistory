@@ -7,6 +7,7 @@ struct SettingsView: View {
     var onReopenOnboarding: (() -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var showClearAlert = false
 
     private var knownSourceApps: [SourceApp] {
@@ -35,7 +36,7 @@ struct SettingsView: View {
         }
         .frame(width: 480, height: 700)
         .background {
-            AppTheme.surface(colorScheme)
+            AppTheme.surface(colorScheme, contrast: contrast)
                 .ignoresSafeArea()
         }
         .alert(L10n.s("Clear Clipboard History?", "清空剪贴板历史？"), isPresented: $showClearAlert) {
@@ -112,7 +113,7 @@ struct SettingsView: View {
                         label: L10n.s("Launch at Login", "登录时启动"),
                         hint: L10n.s("Start ClipHistory automatically when you log in.",
                                      "登录后自动启动 ClipHistory。")) {
-                Toggle("", isOn: $settings.launchAtLogin)
+                Toggle(L10n.s("Launch at Login", "登录时启动"), isOn: $settings.launchAtLogin)
                     .toggleStyle(.switch)
                     .labelsHidden()
             }
@@ -124,7 +125,7 @@ struct SettingsView: View {
                         label: L10n.s("Show in Menu Bar", "在菜单栏显示图标"),
                         hint: L10n.s("Turn off to hide the icon; reopen the popup to bring it back.",
                                      "关掉可隐藏图标；再次打开面板即可恢复。")) {
-                Toggle("", isOn: Binding(
+                Toggle(L10n.s("Show in Menu Bar", "在菜单栏显示图标"), isOn: Binding(
                     get: { settings.showMenuBarIcon },
                     set: { settings.showMenuBarIcon = $0 }
                 ))
@@ -230,7 +231,7 @@ struct SettingsView: View {
                             label: L10n.s("Remember Position", "记住位置"),
                             hint: L10n.s("Reopen where you left off instead of the start.",
                                          "下次打开时回到上次浏览的位置。")) {
-                    Toggle("", isOn: $settings.rememberScrollPosition)
+                    Toggle(L10n.s("Remember Position", "记住位置"), isOn: $settings.rememberScrollPosition)
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
@@ -367,7 +368,7 @@ struct SettingsView: View {
 
             Spacer()
 
-            Toggle("", isOn: Binding(
+            Toggle(L10n.s("Exclude \(app.name)", "排除 \(app.name)"), isOn: Binding(
                 get: { excluded },
                 set: { on in
                     if on { settings.excludedBundleIDs.insert(app.bundleID) }

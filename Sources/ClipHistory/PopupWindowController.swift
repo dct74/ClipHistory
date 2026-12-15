@@ -331,6 +331,7 @@ final class PopupWindowController {
             onDismiss:     { [weak self] in self?.hide() },
             onConfirm:     { [weak self] in self?.confirmPendingAction() },
             onDelete:      { [weak self] id in self?.deleteItem(id) },
+            onCopy:        { [weak self] id in self?.copyItem(id) },
             onUndo:        { [weak self] in self?.undoDeletion() }
         ))
 
@@ -447,6 +448,14 @@ final class PopupWindowController {
         }
         if matches(settings.pasteAllHotkey, keyCode: keyCode, flags: flags) {
             DispatchQueue.main.async { [weak self] in self?.pasteAllInOrder() }
+            return nil
+        }
+
+        // ⌘⌫ deletes the selected row; ⌘←/→ etc. keep going to App A.
+        if keyCode == 51,
+           NSEvent.ModifierFlags(rawValue: UInt(flags.rawValue))
+               .intersection([.command, .control, .option, .shift]) == .command {
+            DispatchQueue.main.async { [weak self] in self?.deleteSelectedItem() }
             return nil
         }
 
@@ -607,6 +616,19 @@ final class PopupWindowController {
         store.remove(id: id)
         let count = filteredItems.count
         popupState.selectedIndex = min(popupState.selectedIndex, max(count - 1, 0))
+    }
+
+    /// Context-menu "Copy": put the clip on the pasteboard without pasting it.
+    private func copyItem(_ id: UUID) {
+        guard let item = store.items.first(where: { $0.id == id }) else { return }
+        writeToPasteboard(item)
+    }
+
+    /// ⌘⌫: delete the row the keyboard has selected.
+    private func deleteSelectedItem() {
+        let items = filteredItems
+        guard items.indices.contains(popupState.selectedIndex) else { return }
+        deleteItem(items[popupState.selectedIndex].id)
     }
 
     /// ⌘Z / status menu / undo bar: restores the last deleted clip (or the whole history).
