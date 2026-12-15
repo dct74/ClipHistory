@@ -12,7 +12,6 @@ final class PopupWindowController {
     private var clickMonitor: Any?
     private var eventTap:     CFMachPort?
     private var tapSource:    CFRunLoopSource?
-    private let imeBridge     = IMESearchBridge(frame: .zero)
 
     // MARK: - Paste hotkeys (⌘V / ⌃⌘V / ⌃⌥⌘V)
 
@@ -81,7 +80,6 @@ final class PopupWindowController {
         // panel closes, which is exactly what we need before firing Cmd+V.
         panel.makeKeyAndOrderFront(nil)
         // Re-assert focus: the input method only drives a focused view.
-        panel.makeFirstResponder(imeBridge)
         startEventTap()
         addClickMonitor()
     }
@@ -106,7 +104,6 @@ final class PopupWindowController {
         popupState.confirmation = nil
         stopEventTap()
         removeClickMonitor()
-        imeBridge.cancelComposition()
         // Decoded thumbnails are only needed while rows are on screen.
         store.releaseDecodedImages()
         panel?.orderOut(nil)
@@ -335,22 +332,6 @@ final class PopupWindowController {
             onUndo:        { [weak self] in self?.undoDeletion() }
         ))
 
-        // The bridge never draws; it only needs to live in the window. Focus is
-        // what lets the input method drive it.
-        imeBridge.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
-        imeBridge.alphaValue = 0
-        p.contentView?.addSubview(imeBridge)
-        p.makeFirstResponder(imeBridge)
-
-        imeBridge.onCommit = { [weak self] text in self?.commitInput(text) }
-        imeBridge.onMarked = { [weak self] text in self?.popupState.markedText = text }
-        imeBridge.onCommand = { [weak self] selector in self?.performInputCommand(selector) }
-        imeBridge.anchorProvider = { [weak p] in
-            // Point the input method's candidate window at the search row.
-            guard let frame = p?.frame else { return .zero }
-            return CGRect(x: frame.minX + 24, y: frame.maxY - 84, width: 2, height: 18)
-        }
-
         panel = p
     }
 
@@ -469,6 +450,16 @@ final class PopupWindowController {
             return nil
         }
 
+        // ⌘A / ⌘C belong to the search field while the panel is open (select all /
+        // copy the query); everything else with Cmd is App A's business.
+        if keyCode == 0 || keyCode == 8,   // A / C
+           NSEvent.ModifierFlags(rawValue: UInt(flags.rawValue))
+               .intersection([.command, .control, .option, .shift]) == .command,
+           let nsEvent = NSEvent(cgEvent: event) {
+            if let panel { panel.sendEvent(nsEvent) }
+            return nil
+        }
+
         // Always pass Cmd and Ctrl combos through so the OS / App A can handle
         // things like Cmd+Q, Cmd+Tab, Ctrl+C, etc.
         if flags.contains(.maskCommand) || flags.contains(.maskControl) {
@@ -484,13 +475,7 @@ final class PopupWindowController {
             return Unmanaged.passUnretained(event)
         }
 
-        // Everything else goes to the input method first: that's what makes
-        // Chinese/Japanese/Korean composition work, and on plain layouts it
-        // arrives back as insertText / doCommand(insertNewline|moveDown|…).
-        if let nsEvent = NSEvent(cgEvent: event), imeBridge.feed(nsEvent) {
-            return nil
-        }
-
+        // Panel navigation stays ours — the field must never see these.
         switch keyCode {
         case 53:                        // Escape
             DispatchQueue.main.async { [weak self] in self?.hide() }
@@ -508,68 +493,19 @@ final class PopupWindowController {
             DispatchQueue.main.async { [weak self] in self?.selectCurrentItem() }
             return nil
 
-        case 51:                        // Backspace / Delete
-            DispatchQueue.main.async { [weak self] in self?.deleteSearchCharacter() }
-            return nil
-
-        case 123, 124:                  // ← → arrows — no meaning in popup, consume
-            return nil
-
         default:
-            // Decode the typed character (respects shift, option-accent, etc.)
-            var unicodeChars = [UniChar](repeating: 0, count: 4)
-            var length       = 0
-            event.keyboardGetUnicodeString(maxStringLength: 4,
-                                           actualStringLength: &length,
-                                           unicodeString: &unicodeChars)
-            guard length > 0 else { return Unmanaged.passUnretained(event) }
-
-            let typed = String(decoding: unicodeChars.prefix(length), as: Unicode.UTF16.self)
-            let printable = Self.printableCharacters(in: typed)
-            guard !printable.isEmpty else { return Unmanaged.passUnretained(event) }
-
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.popupState.searchText += printable
-                self.popupState.selectedIndex = 0
+            // Everything else belongs to the search field: typing, composition
+            // (the system input method), caret movement and deletion are AppKit's.
+            if let nsEvent = NSEvent(cgEvent: event), let panel {
+                if let field = SearchField.current,
+                   panel.firstResponder !== field,
+                   panel.firstResponder !== field.currentEditor() {
+                    panel.makeFirstResponder(field)
+                }
+                panel.sendEvent(nsEvent)
+                return nil
             }
-            return nil
-        }
-    }
-
-    // MARK: - Input method callbacks
-
-    /// Text the input method committed. A newline means "paste the selection".
-    private func commitInput(_ text: String) {
-        if text == "\n" || text == "\r" {
-            DispatchQueue.main.async { [weak self] in self?.selectCurrentItem() }
-            return
-        }
-        let printable = Self.printableCharacters(in: text)
-        guard !printable.isEmpty else { return }
-        popupState.searchText += printable
-        popupState.selectedIndex = 0
-    }
-
-    private func performInputCommand(_ selector: Selector) {
-        switch selector {
-        case #selector(NSResponder.deleteBackward(_:)):
-            deleteSearchCharacter()
-
-        case #selector(NSResponder.insertNewline(_:)):
-            DispatchQueue.main.async { [weak self] in self?.selectCurrentItem() }
-
-        case #selector(NSResponder.cancelOperation(_:)):
-            DispatchQueue.main.async { [weak self] in self?.hide() }
-
-        case #selector(NSResponder.moveUp(_:)):
-            moveSelection(by: -1)
-
-        case #selector(NSResponder.moveDown(_:)):
-            moveSelection(by: 1)
-
-        default:
-            break   // Tab, horizontal arrows and friends mean nothing here.
+            return Unmanaged.passUnretained(event)
         }
     }
 
@@ -581,14 +517,6 @@ final class PopupWindowController {
                                        max(count - 1, 0))
     }
 
-    private func deleteSearchCharacter() {
-        if !popupState.markedText.isEmpty {
-            popupState.markedText = ""
-        } else if !popupState.searchText.isEmpty {
-            popupState.searchText.removeLast()
-            popupState.selectedIndex = 0
-        }
-    }
 
     /// Drops control characters a key press might carry (tab, delete, …).
     /// True for a key down that would insert text — navigation keys and modifier

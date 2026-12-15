@@ -281,50 +281,28 @@ struct PopupView: View {
                 .scaleEffect(searchFocused ? 1.1 : 1.0)
                 .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), value: searchFocused)
 
-            ZStack(alignment: .leading) {
-                if state.queryText.isEmpty {
-                    Text(L10n.s("Search history…", "搜索历史…"))
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundStyle(.primary.opacity(0.45))
-                }
+            // A real NSTextField: caret, selection, ⌘A/⌘C and the input method
+            // (incl. marked text) come from AppKit instead of our own emulation.
+            SearchField(text: Binding(
+                get: { state.searchText },
+                set: { state.searchText = $0 }
+            ), focusToken: state.showToken,
+               placeholder: L10n.s("Search history…", "搜索历史…"))
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 1) {
-                    if !state.searchText.isEmpty {
-                        Text(state.searchText)
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .foregroundStyle(.primary.opacity(0.9))
-                    }
-
-                    // Being composed by the input method — underlined, like any
-                    // other text field's marked text.
-                    if !state.markedText.isEmpty {
-                        Text(state.markedText)
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .foregroundStyle(.primary.opacity(0.9))
-                            .underline()
-                    }
-
-                    Rectangle()
-                        .fill(Color.accentColor)
-                        .frame(width: 2, height: 16)
-                        .opacity(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !state.queryText.isEmpty {
-                Button { state.searchText = ""; state.markedText = "" } label: {
+            if !state.searchText.isEmpty {
+                Button { state.searchText = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 15))
                         .foregroundStyle(.primary.opacity(0.45))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(L10n.s("Clear search", "清空搜索"))
                 .transition(.scale.combined(with: .opacity))
             }
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
-        .contentShape(Rectangle())
         .onTapGesture { searchFocused = true }
     }
 
