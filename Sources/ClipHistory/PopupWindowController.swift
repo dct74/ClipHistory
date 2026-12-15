@@ -283,7 +283,7 @@ final class PopupWindowController {
     // MARK: - Filtered items
 
     private var filteredItems: [ClipItem] {
-        store.filtered(query: popupState.queryText,
+        store.filtered(query: popupState.searchText,
                        showImages: !settings.hideImages)
     }
 

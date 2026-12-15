@@ -23,9 +23,6 @@ final class PopupState {
     /// Non-nil while the confirmation card is up; it owns the keyboard.
     var confirmation: PopupConfirmation?
 
-    /// What the list filters on. Kept as a distinct name because the filter call
-    /// sites read it (a real NSTextField owns the composition itself now).
-    var queryText: String { searchText }
 
     /// Prepare for a fresh open. Search is always cleared (it's transient);
     /// pass `keepSelection: true` to preserve the highlighted row so the list

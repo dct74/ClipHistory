@@ -14,19 +14,16 @@ struct PopupView: View {
 
     // Single source of truth for filtering — same call the window controller
     // uses, so selection indices always agree between view and key handling.
-    // Reading state.queryText / settings.hideImages here (and store.items inside
+    // Reading state.searchText / settings.hideImages here (and store.items inside
     // the store method) registers all three @Observable dependencies.
     var filtered: [ClipItem] {
-        store.filtered(query: state.queryText, showImages: !settings.hideImages)
+        store.filtered(query: state.searchText, showImages: !settings.hideImages)
     }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var searchFocused = true
     @State private var suppressQueryReset = false
-    @State private var lastHoverPt: CGPoint? = nil
-    @State private var hoverEnabled         = false
     @State private var hoveredIndex: Int?   = nil
     @State private var justOpened           = true
 
@@ -40,17 +37,6 @@ struct PopupView: View {
                 menuBarHiddenBanner
             }
             itemList
-                .onContinuousHover { phase in
-                    guard case .active(let pt) = phase else { return }
-                    if let last = lastHoverPt {
-                        if !hoverEnabled {
-                            let dx = pt.x - last.x, dy = pt.y - last.y
-                            if dx*dx + dy*dy >= 36 { hoverEnabled = true }
-                        }
-                    } else {
-                        lastHoverPt = pt
-                    }
-                }
             if store.canUndo {
                 undoBar
             }
@@ -76,7 +62,7 @@ struct PopupView: View {
                 confirmationCard
             }
         }
-        .onChange(of: state.queryText) { _, _ in
+        .onChange(of: state.searchText) { _, _ in
             // Opening the panel clears the query; that must not undo a restored
             // selection ("Remember Position").
             if !suppressQueryReset { state.selectedIndex = 0 }
@@ -86,7 +72,6 @@ struct PopupView: View {
             suppressQueryReset = true
             hoveredIndex = nil
             DispatchQueue.main.async { suppressQueryReset = false }
-            searchFocused = true      // typing works immediately — no field to click
             justOpened    = true
             resetHoverState()
         }
@@ -94,8 +79,6 @@ struct PopupView: View {
     }
 
     private func resetHoverState() {
-        lastHoverPt  = nil
-        hoverEnabled = false
         hoveredIndex = nil
     }
 
@@ -277,9 +260,7 @@ struct PopupView: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(searchFocused ? Color.accentColor : Color.primary.opacity(0.55))
-                .scaleEffect(searchFocused ? 1.1 : 1.0)
-                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), value: searchFocused)
+                .foregroundStyle(Color.accentColor)
 
             // A real NSTextField: caret, selection, ⌘A/⌘C and the input method
             // (incl. marked text) come from AppKit instead of our own emulation.
@@ -303,7 +284,6 @@ struct PopupView: View {
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
-        .onTapGesture { searchFocused = true }
     }
 
     // MARK: - Item list
@@ -396,7 +376,6 @@ struct PopupView: View {
         // Hover only highlights — moving the pointer must not change which clip
         // ⏎ pastes (HIG: hover is feedback, not selection).
         .onHover { inside in
-            guard hoverEnabled else { return }
             if inside { hoveredIndex = index }
             else if hoveredIndex == index { hoveredIndex = nil }
         }
